@@ -1,2 +1,8 @@
 build/
 three-in-a-row-solver.sublime-workspace
+# macOS
+.DS_Store
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
