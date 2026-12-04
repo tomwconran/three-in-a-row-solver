@@ -2,7 +2,7 @@
 
 A fast C++20 solver for **three-in-a-row** logic puzzles (also known as Takuzu or Binairo). It uses bitboards and a rule-based deduction engine, and falls back to guided search when deduction gets stuck.
 
-It solves an 18×18 "extra hard" puzzle in about **14 µs**, using only 3 search calls. On the same puzzle, plain backtracking gives up after a million.
+It solves an 18×18 "extra hard" puzzle in about **18 µs**, using only 3 search calls. On the same puzzle, plain backtracking gives up after a million.
 
 ## The puzzle
 
@@ -82,14 +82,14 @@ X.X..X
 
 ## Benchmarks
 
-Setup: GCC 11.4 with `-O3`, in a Linux VM on an Apple Silicon MacBook Air. Hybrid times are averages over 100,000 solves after 1,000 warm-up runs. Every solution was checked independently against the puzzle's rules and its given cells.
+Setup: Apple Clang, CMake Release build (`-O3`), on an Apple Silicon MacBook Air. Hybrid times are averages over 100,000 solves after 1,000 warm-up runs. Every solution was checked independently against the puzzle's rules and its given cells.
 
 | Test | Size | Hybrid: time per puzzle | Hybrid: calls | Backtracking: calls |
 |---|---|---|---|---|
-| `easy.txt` | 6×6 | 0.51 µs | 1 | 288 |
-| `medium.txt` | 10×10 | 1.7 µs | 1 | 1,866 |
-| `hard.txt` | 14×14 | 7.0 µs | 1 | gave up at 1,000,000 |
-| `extra_hard.txt` | 18×18 | 14 µs | 3 | gave up at 1,000,000 |
+| `easy.txt` | 6×6 | 0.85 µs | 1 | 288 |
+| `medium.txt` | 10×10 | 2.3 µs | 1 | 1,866 |
+| `hard.txt` | 14×14 | 8.9 µs | 1 | gave up at 1,000,000 |
+| `extra_hard.txt` | 18×18 | 17.6 µs | 3 | gave up at 1,000,000 |
 | `impossible.txt` | 32×32 | not solved yet | | |
 
 A call count of 1 means the puzzle was solved by deduction alone, with no guessing.
