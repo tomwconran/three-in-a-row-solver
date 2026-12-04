@@ -2,6 +2,7 @@
 #include <bit>
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 #include <iomanip>
 #include <ios>
 #include <iostream>
+#include <limits>
 #include <ostream>
 #include <stdexcept>
 #include <utility>
@@ -36,7 +38,7 @@ struct RGB {
 
 class Game {
 public:
-  static constexpr int maxSize{32};
+  static constexpr int maxSize{std::numeric_limits<board_t>::digits};
   static constexpr RGB blue{18, 50, 147};
   static constexpr RGB white{255, 255, 255};
   static constexpr RGB grey{170, 170, 170};
@@ -137,7 +139,7 @@ public:
   board_t rowMask(std::size_t r) { return m_mask[r]; }
   board_t columnCells(std::size_t c) { return m_cellsT[c]; }
   board_t columnMask(std::size_t c) { return m_maskT[c]; }
-  board_t boardMask() { return (static_cast<board_t>(1) << m_size) - 1; }
+  board_t boardMask() { return ~static_cast<board_t>(0) >> (maxSize - m_size); }
 
   friend std::ostream &operator<<(std::ostream &out, Game g);
 
@@ -159,10 +161,10 @@ std::ostream &operator<<(std::ostream &out, Game g) {
           Game::white.backgroundColour(out);
       else
         Game::grey.backgroundColour(out);
-      std::cout << "  ";
+      out << "  ";
     }
     RGB::endBackgroundColour(out);
-    std::cout << '\n';
+    out << '\n';
   }
   return out;
 }
@@ -255,8 +257,24 @@ private:
     }
   }
 
-  static bool adjacentPairs(Game &g, placed_t &placed) {
+  static bool checkAll(Game &g, auto &check) {
     bool progress{false};
+    for (int i{0}; i < g.size(); ++i) {
+      board_t rowMask{g.rowMask(i)};
+      const bool row{std::popcount(rowMask) == g.size()
+                         ? false
+                         : check(i, g.rowCells(i), rowMask, false)};
+      board_t columnMask{g.columnMask(i)};
+      const bool column{std::popcount(columnMask) == g.size()
+                            ? false
+                            : check(i, g.columnCells(i), columnMask, true)};
+      if (row || column)
+        progress = true;
+    }
+    return progress;
+  }
+
+  static bool adjacentPairs(Game &g, placed_t &placed) {
     const board_t boardMask{g.boardMask()};
     const auto freeLeft = [boardMask](const board_t cells, const board_t mask) {
       return ((cells & (cells << 1)) << 1) & ~mask & boardMask;
@@ -281,28 +299,13 @@ private:
         mark(g, placed, i, naughts, false, transposed);
       return static_cast<bool>(crosses | naughts);
     };
-    for (int i{0}; i < g.size(); ++i) {
-      const bool row{check(i, g.rowCells(i), g.rowMask(i), false)};
-      const bool column{check(i, g.columnCells(i), g.columnMask(i), true)};
-      if (row || column)
-        progress = true;
-    }
-    return progress;
+    return checkAll(g, check);
   }
 
   static bool seperatedPairs(Game &g, placed_t &placed) {
-    bool progress{false};
     const board_t boardMask{g.boardMask()};
-    const auto freeLeft = [boardMask](const board_t cells, const board_t mask) {
+    const auto free = [boardMask](const board_t cells, const board_t mask) {
       return ((cells & (cells << 2)) >> 1) & ~mask & boardMask;
-    };
-    const auto freeRight = [boardMask](const board_t cells,
-                                       const board_t mask) {
-      return ((cells & (cells << 2)) >> 1) & ~mask & boardMask;
-    };
-    const auto free = [&freeLeft, &freeRight](const board_t cells,
-                                              const board_t mask) {
-      return freeLeft(cells, mask) | freeRight(cells, mask);
     };
     const auto check = [&g, &placed, &free](const int i, const board_t cells,
                                             const board_t mask,
@@ -315,17 +318,10 @@ private:
         mark(g, placed, i, naughts, false, transposed);
       return static_cast<bool>(crosses | naughts);
     };
-    for (int i{0}; i < g.size(); ++i) {
-      const bool row{check(i, g.rowCells(i), g.rowMask(i), false)};
-      const bool column{check(i, g.columnCells(i), g.columnMask(i), true)};
-      if (row || column)
-        progress = true;
-    }
-    return progress;
+    return checkAll(g, check);
   }
 
   static bool fullLine(Game &g, placed_t &placed) {
-    bool progress{false};
     const board_t boardMask{g.boardMask()};
     const auto check = [&g, &placed,
                         boardMask](const int i, const board_t cells,
@@ -341,13 +337,7 @@ private:
         mark(g, placed, i, naughts, false, transposed);
       return static_cast<bool>(crosses | naughts);
     };
-    for (int i{0}; i < g.size(); ++i) {
-      const bool row{check(i, g.rowCells(i), g.rowMask(i), false)};
-      const bool column{check(i, g.columnCells(i), g.columnMask(i), true)};
-      if (row || column)
-        progress = true;
-    }
-    return progress;
+    return checkAll(g, check);
   }
 
   struct CellBlock {
@@ -379,35 +369,34 @@ private:
   }
 
   static bool requiredCells(Game &g, placed_t &placed) {
-    bool progress{false};
     const board_t boardMask{g.boardMask()};
 
     const auto check = [&g, &placed,
                         boardMask](const int i, const board_t cells,
                                    const board_t mask, const bool transposed) {
-      if (g.isRowComplete(cells, mask))
-        return false;
       int half = {static_cast<int>(std::ceil(g.size() / 2.0))};
       std::pair<int, int> count{std::popcount(cells),
                                 std::popcount(~cells & mask)};
       board_t gaps{mask | ~boardMask};
       std::vector<std::pair<int, CellBlock>> blocks{};
-      while (gaps) {
+      int p{0};
+      while (p < g.size()) {
         int skip{std::countr_one(gaps)};
         if (skip > 0) {
           gaps >>= skip;
+          p += skip;
           continue;
         }
         int n{std::countr_zero(gaps)};
-        int p{std::countl_zero(gaps)};
         CellBlock b{
             n, static_cast<int>(p == 0 ? -1 : (cells >> (p - 1)) & 1),
-            static_cast<int>(p + 1 == g.size() ? -1 : (cells >> (p + n)) & 1)};
+            static_cast<int>(p + n == g.size() ? -1 : (cells >> (p + n)) & 1)};
         count.first += b.crosses;
         count.second += b.naughts;
 
         blocks.push_back({p, b});
         gaps >>= n;
+        p += n;
       }
       board_t crosses{};
       board_t naughts{};
@@ -425,11 +414,9 @@ private:
             board_t m{perfectMask(b.second.crosses)};
             if (b.second.crossEnds == 2 && (b.second.n + 1) % 3 == 0) {
               crosses |= m << b.first;
-            } else if (b.second.crossEnds == 1 && (b.second.n + 2) % 3 == 0) {
+            } else if (b.second.crossEnds == 1 && b.second.naughtEnds &&
+                       (b.second.n + 2) % 3 == 0) {
               crosses |= (m >> (b.second.rCell == 1 ? 1 : 0)) << b.first;
-            } else if (b.second.crossEnds == 1 && b.second.naughtEnds == 1 &&
-                       b.second.n % 3 == 0) {
-              crosses |= (m >> (b.second.lCell == 1 ? 0 : 2)) << b.first;
             }
           }
         }
@@ -446,11 +433,9 @@ private:
             board_t m{perfectMask(b.second.naughts)};
             if (b.second.naughtEnds == 2 && (b.second.n + 1) % 3 == 0) {
               naughts |= m << b.first;
-            } else if (b.second.naughtEnds == 1 && (b.second.n + 2) % 3 == 0) {
+            } else if (b.second.naughtEnds == 1 && b.second.crossEnds &&
+                       (b.second.n + 2) % 3 == 0) {
               naughts |= (m >> (b.second.rCell == 0 ? 1 : 0)) << b.first;
-            } else if (b.second.naughtEnds == 1 && b.second.crossEnds == 1 &&
-                       b.second.n % 3 == 0) {
-              naughts |= (m >> (b.second.lCell == 0 ? 0 : 2)) << b.first;
             }
           }
         }
@@ -463,13 +448,7 @@ private:
         mark(g, placed, i, naughts, false, transposed);
       return static_cast<bool>(crosses | naughts);
     };
-    for (int i{0}; i < g.size(); ++i) {
-      const bool row{check(i, g.rowCells(i), g.rowMask(i), false)};
-      const bool column{check(i, g.columnCells(i), g.columnMask(i), true)};
-      if (row || column)
-        progress = true;
-    }
-    return progress;
+    return checkAll(g, check);
   }
 
   static constexpr std::array rules{&adjacentPairs, &seperatedPairs, &fullLine,
@@ -505,7 +484,7 @@ private:
       const board_t boardMask{g.boardMask()};
       std::pair<int, int> rMin{-1, g.size() + 1};
       for (int r{0}; r < g.size(); ++r) {
-        int count{std::popcount(g.rowMask(r))};
+        int count{std::popcount(~g.rowMask(r) & boardMask)};
         if (count == 0)
           continue;
         if (rMin.second > count)
@@ -515,7 +494,7 @@ private:
       std::pair<int, int> cMin{-1, g.size() + 1};
       while (freeColumns) {
         int c{std::countr_zero(freeColumns)};
-        int count{std::popcount(g.rowMask(c))};
+        int count{std::popcount(~g.columnMask(c) & boardMask)};
         if (cMin.second > count)
           cMin = {c, count};
         freeColumns &= freeColumns - 1;
@@ -523,7 +502,10 @@ private:
 
       int nCrosses{std::popcount(g.rowCells(rMin.first)) +
                    std::popcount(g.columnCells(cMin.first))};
-      bool crosses{nCrosses <= rMin.second + cMin.second};
+      int nNaughts{
+          std::popcount(~g.rowCells(rMin.first) & g.rowMask(rMin.first)) +
+          std::popcount(~g.columnCells(cMin.first) & g.columnMask(cMin.first))};
+      bool crosses{nCrosses <= nNaughts};
       g.place(rMin.first, cMin.first, crosses);
       ++m_calls;
       if (backtrack(g))
@@ -555,8 +537,8 @@ int main(int argc, char const *argv[]) {
     return 1;
   }
 
-  constexpr int nWarmup{1'000};
-  constexpr int nTests{1'000'000};
+  int nWarmup{argc > 2 ? std::stoi(argv[2]) : 0};
+  int nTests{argc > 3 ? std::stoi(argv[3]) : 1};
 
   Game g{file};
   HybridSolver hs{};
